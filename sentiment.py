@@ -34,6 +34,12 @@ from yf_session import DataFetchError, get_ticker, with_retry
 PCR_LOWER_BOUND = 0.6
 PCR_UPPER_BOUND = 0.9
 
+# How much each ratio counts in the blend (the two should add up to 1.0).
+# Open interest counts more because it is steadier, which suits swing trades.
+# Note: the 0.6-0.9 dead zone was set using the old 50/50 blend (re-check it).
+PCR_OI_WEIGHT = 0.70
+PCR_VOLUME_WEIGHT = 0.30
+
 
 def _score_pcr_dead_zone_contrarian(blended_pcr, lower_bound=PCR_LOWER_BOUND, upper_bound=PCR_UPPER_BOUND,
                                       low_side_scale=200.0, high_side_scale=90.0):
@@ -105,7 +111,7 @@ def _blend_pcr(totals, min_oi_leg=30, min_vol_leg=20):
     if total_vol < 1000:
         return oi_pcr
     elif vol_pcr is not None and oi_pcr is not None:
-        return (vol_pcr * 0.50) + (oi_pcr * 0.50)
+        return (vol_pcr * PCR_VOLUME_WEIGHT) + (oi_pcr * PCR_OI_WEIGHT)
     elif oi_pcr is not None:
         return oi_pcr
     elif vol_pcr is not None:
