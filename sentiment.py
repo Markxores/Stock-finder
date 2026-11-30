@@ -148,8 +148,11 @@ def calculate_options_column(ticker_symbol):
 
 # ============================================================
 # 2. CATALYST ACTION (analyst upgrades / downgrades, last 14 days)
+#   - Only REAL upgrades (+50 each) and REAL downgrades (-50 each) count.
+#     We read Yahoo's "Action" column: "up" or "down".
+#   - Repeated ratings and new coverage count as 0, whatever the rating says.
 #   - "No coverage" and "no recent actions" are REAL zeros.
-#   - Only a failed download counts as missing.
+#   - A failed download, or data with no "Action" column, shows a dash.
 # ============================================================
 @st.cache_data(ttl=3600, show_spinner=False)
 @with_retry(max_retries=2, delay_seconds=2)
@@ -168,6 +171,11 @@ def calculate_catalyst_column(ticker_symbol, days_back=14):
         return {"score": 0.0, "issue": None,
                 "details": {"Catalyst Action": "No analyst coverage (counts as 0)"}}
 
+    # If Yahoo ever changes its format, show a dash instead of a misleading 0
+    if "Action" not in recos.columns:
+        return {"score": None, "issue": "missing",
+                "details": {"Catalyst Action": "Analyst data has no 'Action' column"}}
+
     recos = recos.copy()
     cutoff_date = pd.Timestamp.now(tz='UTC') - pd.Timedelta(days=days_back)
 
@@ -180,22 +188,34 @@ def calculate_catalyst_column(ticker_symbol, days_back=14):
         return {"score": 0.0, "issue": None,
                 "details": {"Catalyst Action": f"No analyst actions in the last {days_back} days (counts as 0)"}}
 
-    score = 0
+    upgrades = 0
+    downgrades = 0
     action_details = []
 
-    for index, row in recent_actions.iterrows():
-        action = str(row.get('Action', '')).lower()
-        to_grade = str(row.get('ToGrade', '')).lower()
+    # Newest first
+    for _, row in recent_actions.sort_index(ascending=False).iterrows():
+        action = str(row.get('Action', '')).strip().lower()
 
-        if action == 'up' or 'buy' in to_grade or 'outperform' in to_grade or 'overweight' in to_grade:
-            score += 50
-            action_details.append(f"Upgrade to {to_grade.title()}")
-        elif action == 'down' or 'sell' in to_grade or 'underperform' in to_grade or 'underweight' in to_grade:
-            score -= 50
-            action_details.append(f"Downgrade to {to_grade.title()}")
+        if action == 'up':
+            upgrades += 1
+            word = "Upgrade"
+        elif action == 'down':
+            downgrades += 1
+            word = "Downgrade"
+        else:
+            continue  # repeats and new coverage do not move the score
 
-    final_score = float(max(-100, min(100, score)))
-    summary = " | ".join(action_details) if action_details else "Neutral actions only (counts as 0)"
+        firm = row.get('Firm', '') or "Unknown firm"
+        from_grade = row.get('FromGrade', '') or "?"
+        to_grade = row.get('ToGrade', '') or "?"
+        action_details.append(f"{word}: {firm} ({from_grade} → {to_grade})")
 
-    return {"score": final_score, "issue": None,
-            "details": {"Catalyst Action": summary}}
+    final_score = float(max(-100, min(100, (upgrades - downgrades) * 50)))
+    summary = " | ".join(action_details) if action_details else "No upgrades or downgrades (counts as 0)"
+
+    details = {"Catalyst Action": summary}
+    ignored = len(recent_actions) - upgrades - downgrades
+    if ignored:
+        details["Other analyst notes (not scored)"] = ignored
+
+    return {"score": final_score, "issue": None, "details": details}
