@@ -10,6 +10,7 @@ from technical import calculate_technical_score
 from fundamentals import calculate_fundamental_columns, get_earnings_countdown
 from sentiment import calculate_options_column, calculate_catalyst_column
 from yf_session import DataFetchError, seconds_until_unblocked
+from raw_data import show_raw_data_download
 
 # ============================================================
 # ⚙️ SCORING SETTINGS — THE EASY-TO-EDIT PART
@@ -515,6 +516,8 @@ if not df.empty:
     selected_rows = event.selection.rows
 else:
     selected_rows = []
+
+show_raw_data_download(breakdown_data, selected_category)
 
 # ============================================================
 # THE DRILL-DOWN BREAKDOWN UI
